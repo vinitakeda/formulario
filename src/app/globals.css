@@ -1,26 +1,100 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-creme: #f6f2ea;
+  --color-navy: #102a43;
+  --color-navy-950: #071422;
+  --color-navy-900: #0b1d2f;
+  --color-teal: #2c7a7b;
+  --color-teal-300: #7cc4c4;
+
+  --font-sans: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument), Georgia, serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  overflow-x: clip;
+  background: var(--color-navy-950);
+  color: var(--color-creme);
+}
+
+::selection {
+  background: var(--color-teal);
+  color: var(--color-creme);
+}
+
+/* CTA principal: nova cor e animações discretas */
+.btn-agendar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--color-teal-300);
+  color: var(--color-navy);
+  animation: btn-agendar-pulse 2.8s ease-out infinite;
+  transition: background-color 0.3s ease, color 0.3s ease, transform 0.3s ease;
+}
+.btn-agendar::after {
+  content: "";
+  position: absolute;
+  inset: -30% auto -30% 0;
+  width: 22%;
+  pointer-events: none;
+  background: rgb(246 242 234 / 0.5);
+  transform: translateX(-250%) skewX(-20deg);
+  animation: btn-agendar-brilho 4s ease-in-out infinite;
+}
+.btn-agendar:hover {
+  background: var(--color-teal);
+  color: var(--color-creme);
+  transform: translateY(-3px);
+}
+.btn-agendar:active {
+  transform: translateY(0);
+}
+.btn-agendar-arrow {
+  transition: transform 0.3s ease;
+}
+.btn-agendar:hover .btn-agendar-arrow {
+  transform: translateX(5px);
+}
+@keyframes btn-agendar-pulse {
+  0% { box-shadow: 0 0 0 0 rgb(124 196 196 / 0.5); }
+  70% { box-shadow: 0 0 0 13px rgb(124 196 196 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(124 196 196 / 0); }
+}
+@keyframes btn-agendar-brilho {
+  0%, 50% { transform: translateX(-250%) skewX(-20deg); }
+  85%, 100% { transform: translateX(650%) skewX(-20deg); }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-teal-300);
+  outline-offset: 4px;
+}
+
+/* Entrada discreta dos blocos, sem depender de JavaScript */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 35%;
+    }
+  }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+details summary::-webkit-details-marker { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
