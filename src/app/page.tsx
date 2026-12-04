@@ -138,7 +138,14 @@ export default function Home() {
                     <span className="absolute top-10 text-[10px] tracking-[0.35em] text-creme/60 uppercase">
                       Marca com intenção
                     </span>
-                    <Image src={asset("/simbolo.png")} alt="Símbolo Vinicius Takeda" width={210} height={152} priority />
+                    <Image
+                      src={asset("/marca-dagua.png")}
+                      alt="Submarca Vinicius Takeda"
+                      width={240}
+                      height={240}
+                      priority
+                      className="h-auto w-[62%] max-w-[240px]"
+                    />
                     <p className="absolute inset-x-10 bottom-10 border-t border-creme/30 pt-5 text-center font-serif text-2xl italic">
                       Estratégia que vira percepção.
                     </p>
