@@ -22,7 +22,7 @@ const jsonLd = {
       "@type": "Person",
       "@id": `${site.url}/#person`,
       name: site.name,
-      jobTitle: "Consultor de Posicionamento Estratégico",
+      jobTitle: "Especialista em Posicionamento Estratégico",
       description: site.description,
       url: site.url,
       image: `${site.url}/logomarca.jpg`,
@@ -119,7 +119,7 @@ export default function Home() {
           <section id="inicio" className="bg-creme text-navy">
             <div className={container}>
               <div className="flex items-center justify-between gap-4 border-b border-navy/15 py-5 text-[10px] font-medium tracking-[0.25em] uppercase">
-                <p>Consultoria de posicionamento</p>
+                <p>Posicionamento estratégico</p>
                 <p className="text-right text-navy/55">Online e presencial</p>
               </div>
               <div className="grid items-center gap-14 py-14 sm:py-20 lg:grid-cols-12 lg:gap-10 lg:py-24">
@@ -203,7 +203,7 @@ export default function Home() {
                   <p className="font-serif text-3xl">Prazer, Vinicius Takeda.</p>
                   <div className="mt-6 space-y-5 leading-relaxed text-navy/70">
                     <p>
-                      Sou consultor de posicionamento estratégico. Ajudo pessoas e negócios a organizar o que sabem,
+                      Trabalho com posicionamento estratégico. Ajudo pessoas e negócios a organizar o que sabem,
                       o que fazem e o que os torna diferentes em uma mensagem clara e consistente.
                     </p>
                     <p>
@@ -247,7 +247,7 @@ export default function Home() {
               </SectionLabel>
               <div className="mt-12 grid gap-8 lg:grid-cols-2 lg:items-end">
                 <h2 id="servicos-titulo" className="font-serif text-6xl leading-none tracking-tight sm:text-7xl">
-                  Três frentes.
+                  Duas frentes.
                   <br />
                   <em className="text-teal-300">Um mesmo objetivo.</em>
                 </h2>
@@ -405,7 +405,7 @@ export default function Home() {
 
             <div className="grid gap-10 py-12 md:grid-cols-3">
               <div className="flex items-center gap-4">
-                <Image src={asset("/simbolo.png")} alt="" width={42} height={30} />
+                <Image src={asset("/marca-dagua.png")} alt="" width={2457} height={2456} className="h-12 w-12 object-contain" />
                 <div>
                   <p className="font-serif text-2xl">{site.name}</p>
                   <p className="mt-1 text-[9px] tracking-[0.3em] text-creme/45 uppercase">{site.role}</p>
@@ -422,6 +422,25 @@ export default function Home() {
                 <br />
                 Todos os direitos reservados.
               </p>
+            </div>
+
+            <div className="flex flex-col items-start gap-3 border-t border-white/15 py-8 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[10px] tracking-[0.3em] text-creme/45 uppercase">Desenvolvido por</p>
+              <a
+                href="https://riadcode.com.br/"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="RiadCode, abrir site em nova aba"
+                className="transition hover:opacity-80"
+              >
+                <Image
+                  src={asset("/riadcode-logo.webp")}
+                  alt="RiadCode"
+                  width={720}
+                  height={200}
+                  className="h-12 w-auto"
+                />
+              </a>
             </div>
           </div>
         </footer>

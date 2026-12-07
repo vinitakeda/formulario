@@ -32,7 +32,7 @@ export default async function OpengraphImage() {
           </div>
           <div style={{ fontSize: 92, fontWeight: 700, lineHeight: 1.05, marginTop: 18 }}>{site.name}</div>
           <div style={{ fontSize: 32, marginTop: 26, opacity: 0.85, maxWidth: 640 }}>
-            Consultoria de posicionamento e marca pessoal. Agende sua reunião.
+            Posicionamento estratégico e marca pessoal. Agende sua reunião.
           </div>
         </div>
       </div>

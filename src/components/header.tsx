@@ -14,8 +14,8 @@ const links = [
 function Brand({ onClick }: { onClick?: () => void }) {
   return (
     <a href="#inicio" onClick={onClick} className="group flex items-center gap-4" aria-label="Vinicius Takeda, início">
-      <span className="flex h-12 w-12 items-center justify-center bg-teal transition group-hover:bg-teal-300">
-        <Image src={asset("/simbolo.png")} alt="" width={30} height={22} priority />
+      <span className="flex h-12 w-12 items-center justify-center transition">
+        <Image src={asset("/marca-dagua.png")} alt="" width={2457} height={2456} priority className="h-12 w-12 object-contain" />
       </span>
       <span>
         <span className="block font-serif text-2xl leading-none">Vinicius Takeda</span>

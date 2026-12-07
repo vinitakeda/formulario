@@ -7,7 +7,7 @@ export const site = {
   name: "Vinicius Takeda",
   role: "Posicionamento Estratégico",
   basePath,
-  title: "Vinicius Takeda | Consultoria de Posicionamento Estratégico e Marca Pessoal",
+  title: "Vinicius Takeda | Posicionamento Estratégico e Marca Pessoal",
   description:
     "Vinicius Takeda ajuda profissionais e empresas a construir autoridade com posicionamento estratégico e marca pessoal. Agende sua reunião online ou presencial.",
   // Defina NEXT_PUBLIC_SITE_URL no ambiente de produção (ex.: https://www.seudominio.com.br)
@@ -22,13 +22,12 @@ export const site = {
   keywords: [
     "Vinicius Takeda",
     "posicionamento estratégico",
-    "consultoria de posicionamento",
+    "posicionamento de marca",
     "marca pessoal",
     "branding pessoal",
     "estratégia de marca",
     "autoridade digital",
     "mentoria de posicionamento",
-    "consultor de marca",
   ],
 } as const;
 
@@ -46,13 +45,6 @@ export const services = [
     description:
       "Uma leitura honesta de como sua marca é percebida hoje, onde ela perde força e quais oportunidades estão abertas no seu mercado.",
     items: ["Análise de presença atual", "Mapa de concorrência", "Pontos de melhoria priorizados"],
-  },
-  {
-    id: "consultoria",
-    title: "Consultoria estratégica",
-    description:
-      "Definimos público, proposta de valor, diferenciais e mensagem central para que você comunique com clareza e seja escolhido.",
-    items: ["Proposta de valor", "Narrativa da marca", "Plano de comunicação"],
   },
   {
     id: "mentoria",
@@ -76,7 +68,7 @@ export const faqs = [
     a: "É a definição clara de como você ou sua empresa quer ser percebido pelo público certo. Envolve proposta de valor, diferenciais e uma mensagem consistente em todos os pontos de contato.",
   },
   {
-    q: "Para quem é a consultoria?",
+    q: "Para quem é o trabalho de posicionamento?",
     a: "Para profissionais liberais, especialistas, empreendedores e empresas que querem ser reconhecidos pelo que fazem de melhor e parar de competir apenas por preço.",
   },
   {
