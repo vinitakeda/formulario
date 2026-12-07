@@ -1,5 +1,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { Account } from "@/components/account";
+import { AuthProvider } from "@/components/auth-provider";
 import { Booking } from "@/components/booking";
 import { Header } from "@/components/header";
 import { asset, faqs, services, site, steps } from "@/lib/site";
@@ -111,9 +113,10 @@ export default function Home() {
         Pular para o conteúdo
       </a>
 
-      <Header />
+      <AuthProvider>
+        <Header />
 
-      <div className="lg:pl-72">
+        <div className="lg:pl-72">
         <main id="conteudo">
           {/* Abertura assimétrica */}
           <section id="inicio" className="bg-creme text-navy">
@@ -346,8 +349,8 @@ export default function Home() {
                 <Booking />
               </div>
               <p className="mt-6 text-xs leading-relaxed text-navy/50">
-                O horário fica pré-reservado neste navegador. A confirmação acontece quando você envia a solicitação
-                pelo WhatsApp ou e-mail.
+                O horário é confirmado na hora e fica bloqueado para outras pessoas. Para consultar ou cancelar, use
+                a seção Minhas reuniões com o mesmo e-mail.
               </p>
             </div>
           </section>
@@ -356,7 +359,7 @@ export default function Home() {
           <section id="faq" aria-labelledby="faq-titulo" className="scroll-mt-24 bg-navy-950 text-creme">
             <div className={`${container} grid gap-14 py-24 sm:py-32 lg:grid-cols-[0.7fr_1.3fr] lg:gap-24`}>
               <div>
-                <SectionLabel number="05" light>
+                <SectionLabel number="06" light>
                   Dúvidas frequentes
                 </SectionLabel>
                 <h2 id="faq-titulo" className="mt-10 font-serif text-5xl leading-tight sm:text-6xl">
@@ -389,6 +392,8 @@ export default function Home() {
               </div>
             </div>
           </section>
+
+          <Account />
         </main>
 
         <footer className="bg-navy-950 text-creme">
@@ -445,6 +450,7 @@ export default function Home() {
           </div>
         </footer>
       </div>
+      </AuthProvider>
     </>
   );
 }

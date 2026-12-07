@@ -1,9 +1,23 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { EmailLogin } from "@/components/email-login";
+import { APPOINTMENTS_CHANGED_EVENT, notifyAppointmentsChanged } from "@/lib/booking-events";
+import {
+  clearDraft,
+  getDraftSnapshot,
+  getServerDraftSnapshot,
+  subscribeDraft,
+  updateDraft,
+} from "@/lib/booking-draft";
+import { readNow, subscribeClock } from "@/lib/clock";
+import { readFunctionError } from "@/lib/function-error";
 import { booking, services, site } from "@/lib/site";
+import { supabase } from "@/lib/supabase";
 
 type Agendamento = {
+  id: string;
   data: string; // AAAA-MM-DD
   horario: string;
   servico: string;
@@ -17,8 +31,17 @@ type Agendamento = {
 
 type Passo = 1 | 2 | 3;
 
-const STORAGE_KEY = "vt_agendamentos";
-const CHANGE_EVENT = "vt-agendamentos";
+type BookingResponse = {
+  appointment?: {
+    id?: string;
+    date?: string;
+    time?: string;
+    serviceTitle?: string;
+    format?: string;
+  };
+};
+
+const AVAILABILITY_DAYS = 100;
 const SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const PASSOS = [
   { n: 1, titulo: "Assunto", detalhe: "O que você precisa" },
@@ -33,35 +56,23 @@ const fromKey = (k: string) => {
   const [y, m, d] = k.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
+const addDays = (key: string, days: number) => {
+  const [y, m, d] = key.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + days));
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+};
 const formatLong = (k: string) =>
   fromKey(k).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+const compactLocalDateTime = (date: string, time: string) =>
+  `${date.replaceAll("-", "")}T${time.replace(":", "")}00`;
 
-function subscribeStorage(cb: () => void) {
-  window.addEventListener("storage", cb);
-  window.addEventListener(CHANGE_EVENT, cb);
-  return () => {
-    window.removeEventListener("storage", cb);
-    window.removeEventListener(CHANGE_EVENT, cb);
-  };
-}
-function subscribeClock(cb: () => void) {
-  const id = window.setInterval(cb, 60_000);
-  return () => window.clearInterval(id);
-}
-const readStorage = () => localStorage.getItem(STORAGE_KEY) ?? "[]";
-const readNow = () => {
-  const n = new Date();
-  return `${toKey(n.getFullYear(), n.getMonth(), n.getDate())}T${pad(n.getHours())}:${pad(n.getMinutes())}`;
+type AvailabilityResult = {
+  key: string;
+  days: Record<string, string[]>;
+  error: string;
 };
 
-function parseAgendamentos(raw: string): Agendamento[] {
-  try {
-    const value = JSON.parse(raw);
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
-}
+const EMPTY_DAYS: Record<string, string[]> = {};
 
 function maskPhone(value: string) {
   const v = value.replace(/\D/g, "").slice(0, 11);
@@ -71,42 +82,110 @@ function maskPhone(value: string) {
 }
 
 export function Booking() {
-  const raw = useSyncExternalStore(subscribeStorage, readStorage, () => null);
   const now = useSyncExternalStore(subscribeClock, readNow, () => null);
+  const { configured, loading: authLoading, user } = useAuth();
+  const draft = useSyncExternalStore(subscribeDraft, getDraftSnapshot, getServerDraftSnapshot);
+  const { servico, formato, data: dia, horario: hora, passo } = draft;
 
-  const [passo, setPasso] = useState<Passo>(1);
-  const [servico, setServico] = useState("");
-  const [formato, setFormato] = useState("");
   const [view, setView] = useState<{ y: number; m: number } | null>(null);
-  const [dia, setDia] = useState<string | null>(null);
-  const [hora, setHora] = useState<string | null>(null);
   const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
   const [confirmado, setConfirmado] = useState<Agendamento | null>(null);
 
-  if (!now || raw === null) {
+  const [availabilityResult, setAvailabilityResult] = useState<AvailabilityResult | null>(null);
+  const [availabilityVersion, setAvailabilityVersion] = useState(0);
+
+  const hojeKey = now?.slice(0, 10) ?? "";
+  const horaAgora = now?.slice(11) ?? "";
+  const hoje = hojeKey ? fromKey(hojeKey) : null;
+  const availabilityTo = hojeKey ? addDays(hojeKey, AVAILABILITY_DAYS) : "";
+  const requestKey = `${hojeKey}|${availabilityTo}|${availabilityVersion}`;
+  const currentAvailability = availabilityResult?.key === requestKey ? availabilityResult : null;
+  const availability = currentAvailability?.days ?? EMPTY_DAYS;
+  const availabilityLoaded = Boolean(currentAvailability && !currentAvailability.error);
+  const availabilityLoading = Boolean(supabase && hojeKey && !currentAvailability);
+  const availabilityError = !configured
+    ? "O agendamento online ainda não está configurado."
+    : currentAvailability?.error ?? "";
+
+  const setPasso = (value: Passo) => updateDraft({ passo: value });
+  const setServico = (value: string) => updateDraft({ servico: value });
+  const setFormato = (value: string) => updateDraft({ formato: value });
+  const setDia = (value: string | null) => updateDraft({ data: value });
+  const setHora = (value: string | null) => updateDraft({ horario: value });
+
+  useEffect(() => {
+    if (!supabase || !hojeKey) return;
+    let active = true;
+
+    supabase.functions
+      .invoke("availability", {
+        body: { from: hojeKey, to: availabilityTo },
+      })
+      .then(async ({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          const info = await readFunctionError(error, "Não foi possível consultar a agenda.");
+          if (active) setAvailabilityResult({ key: requestKey, days: {}, error: info.message });
+          return;
+        }
+        const days = (data as { days?: unknown } | null)?.days;
+        if (!days || typeof days !== "object" || Array.isArray(days)) {
+          setAvailabilityResult({ key: requestKey, days: {}, error: "Resposta de disponibilidade inválida." });
+          return;
+        }
+        setAvailabilityResult({ key: requestKey, days: days as Record<string, string[]>, error: "" });
+      })
+      .catch(() => {
+        if (active) {
+          setAvailabilityResult({ key: requestKey, days: {}, error: "Não foi possível consultar a agenda." });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hojeKey, availabilityTo, requestKey]);
+
+  const refreshAvailability = useCallback(() => {
+    setAvailabilityVersion((version) => version + 1);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener(APPOINTMENTS_CHANGED_EVENT, refreshAvailability);
+    window.addEventListener("focus", refreshAvailability);
+    const id = window.setInterval(refreshAvailability, 60_000);
+    return () => {
+      window.removeEventListener(APPOINTMENTS_CHANGED_EVENT, refreshAvailability);
+      window.removeEventListener("focus", refreshAvailability);
+      window.clearInterval(id);
+    };
+  }, [refreshAvailability]);
+
+  if (!now || !hoje || authLoading) {
     return <div className="h-[680px] animate-pulse bg-white/10" aria-hidden="true" />;
   }
 
-  const hojeKey = now.slice(0, 10);
-  const horaAgora = now.slice(11);
-  const hoje = fromKey(hojeKey);
-  const agendados = parseAgendamentos(raw);
-  const mes = view ?? { y: hoje.getFullYear(), m: hoje.getMonth() };
-
+  const mesAtual = view ?? { y: hoje.getFullYear(), m: hoje.getMonth() };
   const livres = (key: string): string[] => {
-    const ocupados = new Set(agendados.filter((a) => a.data === key).map((a) => a.horario));
-    return booking.horarios.filter((h) => !ocupados.has(h) && (key !== hojeKey || h > horaAgora));
+    if (!availabilityLoaded) return [];
+    const slots = Array.isArray(availability[key]) ? availability[key] : [];
+    return slots.filter((slot) => key !== hojeKey || slot > horaAgora);
   };
 
-  const primeiroDia = new Date(mes.y, mes.m, 1).getDay();
-  const totalDias = new Date(mes.y, mes.m + 1, 0).getDate();
-  const ehMesAtual = mes.y === hoje.getFullYear() && mes.m === hoje.getMonth();
-  const limite = new Date(hoje.getFullYear(), hoje.getMonth() + booking.mesesAFrente, 1);
-  const podeAvancar = new Date(mes.y, mes.m + 1, 1) <= limite;
-  const tituloMes = new Date(mes.y, mes.m, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const primeiroDia = new Date(mesAtual.y, mesAtual.m, 1).getDay();
+  const totalDias = new Date(mesAtual.y, mesAtual.m + 1, 0).getDate();
+  const ehMesAtual = mesAtual.y === hoje.getFullYear() && mesAtual.m === hoje.getMonth();
+  const maxBookableKey = addDays(hojeKey, booking.diasAFrente);
+  const limite = fromKey(maxBookableKey);
+  const podeAvancar = new Date(mesAtual.y, mesAtual.m + 1, 1) <= limite;
+  const tituloMes = new Date(mesAtual.y, mesAtual.m, 1).toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric",
+  });
 
   const mudarMes = (delta: number) => {
-    const data = new Date(mes.y, mes.m + delta, 1);
+    const data = new Date(mesAtual.y, mesAtual.m + delta, 1);
     setView({ y: data.getFullYear(), m: data.getMonth() });
   };
 
@@ -117,9 +196,14 @@ export function Booking() {
     setPasso(destino);
   };
 
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErro("");
+    if (!supabase || !user || !user.email) {
+      setErro("Entre com seu e-mail para concluir o agendamento.");
+      return;
+    }
+
     const form = e.currentTarget;
     if (!servico || !formato) {
       setPasso(1);
@@ -134,45 +218,77 @@ export function Booking() {
       form.reportValidity();
       return;
     }
+
+    const service = services.find((item) => item.title === servico);
+    if (!service) {
+      setErro("Escolha um assunto válido.");
+      setPasso(1);
+      return;
+    }
+
     const data = new FormData(form);
     const get = (key: string) => String(data.get(key) ?? "").trim();
     if (get("telefone").replace(/\D/g, "").length < 10) {
       setErro("Informe um WhatsApp válido com DDD.");
       return;
     }
-    if (!livres(dia).includes(hora)) {
-      setErro("Esse horário acabou de ficar indisponível. Escolha outro.");
-      setHora(null);
-      setPasso(2);
+
+    setEnviando(true);
+    const { data: response, error } = await supabase.functions.invoke("book-appointment", {
+      body: {
+        date: dia,
+        time: hora,
+        serviceId: service.id,
+        format: formato,
+        name: get("nome"),
+        phone: get("telefone"),
+        company: get("empresa"),
+        message: get("mensagem"),
+      },
+    });
+    setEnviando(false);
+
+    if (error) {
+      const info = await readFunctionError(error, "Não foi possível concluir o agendamento.");
+      setErro(info.message);
+      if (info.status === 409) {
+        setHora(null);
+        setPasso(2);
+        refreshAvailability();
+      }
+      return;
+    }
+
+    const appointment = (response as BookingResponse | null)?.appointment;
+    if (!appointment?.id) {
+      setErro("O servidor não confirmou o agendamento. Tente novamente.");
+      refreshAvailability();
       return;
     }
 
     const novo: Agendamento = {
+      id: appointment.id,
       data: dia,
       horario: hora,
       servico,
       formato,
       nome: get("nome"),
-      email: get("email"),
+      email: user.email,
       telefone: get("telefone"),
       empresa: get("empresa"),
       mensagem: get("mensagem"),
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([...agendados, novo]));
-    window.dispatchEvent(new Event(CHANGE_EVENT));
+
+    clearDraft();
     form.reset();
-    setServico("");
-    setFormato("");
-    setDia(null);
-    setHora(null);
-    setPasso(1);
     setConfirmado(novo);
+    notifyAppointmentsChanged();
+    refreshAvailability();
   }
 
   return (
     <>
       <div className="grid bg-navy text-creme shadow-2xl shadow-navy/20 lg:grid-cols-[300px_1fr]">
-        {/* Resumo e etapas */}
         <aside className="flex flex-col justify-between gap-10 bg-navy-950 p-7 sm:p-9">
           <div>
             <p className="text-[10px] font-medium tracking-[0.3em] text-teal-300 uppercase">Sua reunião</p>
@@ -217,7 +333,6 @@ export function Booking() {
           </dl>
         </aside>
 
-        {/* Conteúdo do passo atual */}
         <div className="min-w-0 p-6 sm:p-10 lg:p-12">
           {passo === 1 && (
             <section aria-labelledby="passo-1-titulo">
@@ -324,10 +439,11 @@ export function Booking() {
                     ))}
                     {Array.from({ length: totalDias }, (_, i) => {
                       const numero = i + 1;
-                      const key = toKey(mes.y, mes.m, numero);
-                      const data = new Date(mes.y, mes.m, numero);
+                      const key = toKey(mesAtual.y, mesAtual.m, numero);
+                      const data = new Date(mesAtual.y, mesAtual.m, numero);
                       const indisponivel =
                         key < hojeKey ||
+                        key > maxBookableKey ||
                         !(booking.diasAtendimento as readonly number[]).includes(data.getDay()) ||
                         livres(key).length === 0;
                       const selecionado = key === dia;
@@ -335,7 +451,7 @@ export function Booking() {
                         <button
                           key={key}
                           type="button"
-                          disabled={indisponivel}
+                          disabled={indisponivel || availabilityLoading}
                           aria-pressed={selecionado}
                           aria-label={formatLong(key)}
                           onClick={() => {
@@ -359,7 +475,22 @@ export function Booking() {
                       );
                     })}
                   </div>
-                  <p className="mt-4 text-xs text-creme/40">Atendimento de segunda a sexta, com horários de Brasília.</p>
+                  <p className="mt-4 text-xs text-creme/40">
+                    Atendimento de segunda a sexta, com horários de Brasília. A agenda é atualizada automaticamente.
+                  </p>
+                  {availabilityLoading && <p className="mt-3 text-xs text-creme/50">Consultando horários...</p>}
+                  {availabilityError && (
+                    <div className="mt-4 border border-red-300/30 p-4 text-sm text-red-200">
+                      <p>{availabilityError}</p>
+                      <button
+                        type="button"
+                        onClick={refreshAvailability}
+                        className="mt-2 underline underline-offset-4"
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-t border-white/10 pt-6 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-8">
@@ -407,7 +538,11 @@ export function Booking() {
                   {erro}
                 </p>
               )}
-              <StepActions onBack={() => irPara(1)} onNext={() => irPara(3)} nextDisabled={!dia || !hora}>
+              <StepActions
+                onBack={() => irPara(1)}
+                onNext={() => irPara(3)}
+                nextDisabled={!dia || !hora || !livres(dia).includes(hora)}
+              >
                 Continuar
               </StepActions>
             </section>
@@ -416,62 +551,79 @@ export function Booking() {
           {passo === 3 && (
             <section aria-labelledby="passo-3-titulo">
               <StepHeading number="03" title="Para onde enviamos a confirmação?" id="passo-3-titulo" />
-              <form onSubmit={onSubmit} className="mt-8">
-                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-                  <Field label="Nome completo" name="nome" required autoComplete="name" maxLength={100} wide />
-                  <Field label="E-mail" name="email" type="email" required autoComplete="email" maxLength={120} />
-                  <Field
-                    label="WhatsApp"
-                    name="telefone"
-                    type="tel"
-                    required
-                    autoComplete="tel"
-                    placeholder="(00) 00000-0000"
-                    maxLength={16}
-                    onInput={(e) => (e.currentTarget.value = maskPhone(e.currentTarget.value))}
-                  />
-                  <Field
-                    label="Empresa ou profissão (opcional)"
-                    name="empresa"
-                    autoComplete="organization"
-                    maxLength={100}
-                    wide
-                  />
-                  <label className="flex flex-col gap-2 sm:col-span-2">
-                    <span className="text-xs font-medium tracking-wide text-creme/55">Qual é o seu objetivo?</span>
-                    <textarea
-                      name="mensagem"
-                      rows={4}
-                      maxLength={1000}
-                      className="resize-y border border-white/15 bg-transparent px-4 py-3 text-sm outline-none transition placeholder:text-creme/25 focus:border-teal-300"
-                      placeholder="Conte em poucas palavras o que você quer alcançar"
+
+              {!user ? (
+                <div className="mt-8 border border-white/15 p-6 sm:p-8">
+                  <h4 className="font-serif text-3xl">Entre para concluir</h4>
+                  <p className="mt-3 mb-6 max-w-lg text-sm leading-relaxed text-creme/60">
+                    O login usa o seu e-mail e permite consultar ou cancelar a reunião depois. Suas escolhas de
+                    assunto, data e horário ficam salvas neste navegador.
+                  </p>
+                  <div className="max-w-md">
+                    <EmailLogin redirectHash="agendar" buttonLabel="Receber link para continuar" compact />
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={onSubmit} className="mt-8">
+                  <p className="mb-6 text-sm text-creme/55">
+                    Agendando como <strong className="text-creme">{user.email}</strong>.
+                  </p>
+                  <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+                    <Field label="Nome completo" name="nome" required autoComplete="name" minLength={2} maxLength={100} wide />
+                    <Field
+                      label="WhatsApp"
+                      name="telefone"
+                      type="tel"
+                      required
+                      autoComplete="tel"
+                      placeholder="(00) 00000-0000"
+                      maxLength={16}
+                      onInput={(e) => (e.currentTarget.value = maskPhone(e.currentTarget.value))}
                     />
-                  </label>
-                </div>
+                    <Field
+                      label="Empresa ou profissão (opcional)"
+                      name="empresa"
+                      autoComplete="organization"
+                      maxLength={100}
+                      wide
+                    />
+                    <label className="flex flex-col gap-2 sm:col-span-2">
+                      <span className="text-xs font-medium tracking-wide text-creme/55">Qual é o seu objetivo?</span>
+                      <textarea
+                        name="mensagem"
+                        rows={4}
+                        maxLength={1000}
+                        className="resize-y border border-white/15 bg-transparent px-4 py-3 text-sm outline-none transition placeholder:text-creme/25 focus:border-teal-300"
+                        placeholder="Conte em poucas palavras o que você quer alcançar"
+                      />
+                    </label>
+                  </div>
 
-                <p role="alert" className="mt-5 min-h-5 text-sm text-red-300">
-                  {erro}
-                </p>
+                  <p role="alert" className="mt-5 min-h-5 text-sm text-red-300">
+                    {erro}
+                  </p>
 
-                <div className="mt-5 flex flex-col-reverse gap-3 border-t border-white/10 pt-7 sm:flex-row sm:items-center sm:justify-between">
-                  <button
-                    type="button"
-                    onClick={() => irPara(2)}
-                    className="px-2 py-3 text-sm text-creme/55 underline-offset-4 hover:text-creme hover:underline"
-                  >
-                    ← Voltar para data e horário
-                  </button>
-                  <button
-                    type="submit"
-                    className="group flex items-center justify-center gap-4 bg-creme px-8 py-4 font-medium text-navy transition hover:bg-teal-300"
-                  >
-                    Solicitar agendamento
-                    <span className="transition group-hover:translate-x-1" aria-hidden="true">
-                      ↗
-                    </span>
-                  </button>
-                </div>
-              </form>
+                  <div className="mt-5 flex flex-col-reverse gap-3 border-t border-white/10 pt-7 sm:flex-row sm:items-center sm:justify-between">
+                    <button
+                      type="button"
+                      onClick={() => irPara(2)}
+                      className="px-2 py-3 text-sm text-creme/55 underline-offset-4 hover:text-creme hover:underline"
+                    >
+                      ← Voltar para data e horário
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={enviando || !configured}
+                      className="group flex items-center justify-center gap-4 bg-creme px-8 py-4 font-medium text-navy transition hover:bg-teal-300 disabled:cursor-wait disabled:opacity-50"
+                    >
+                      {enviando ? "Agendando..." : "Confirmar agendamento"}
+                      <span className="transition group-hover:translate-x-1" aria-hidden="true">
+                        ↗
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              )}
             </section>
           )}
         </div>
@@ -485,13 +637,34 @@ export function Booking() {
 function Confirmacao({ ag, onClose }: { ag: Agendamento; onClose: () => void }) {
   const dataBR = ag.data.split("-").reverse().join("/");
   const texto =
-    `Olá, Vinicius! Gostaria de agendar uma reunião.\n\n` +
+    `Olá, Vinicius! Acabei de agendar uma reunião pelo site.\n\n` +
     `Nome: ${ag.nome}\nE-mail: ${ag.email}\nWhatsApp: ${ag.telefone}\n` +
     (ag.empresa ? `Empresa/Profissão: ${ag.empresa}\n` : "") +
     `Assunto: ${ag.servico}\nFormato: ${ag.formato}\nData: ${dataBR} às ${ag.horario}\n` +
     (ag.mensagem ? `\nObjetivo: ${ag.mensagem}` : "");
   const whats = `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(texto)}`;
   const mail = `mailto:${site.email}?subject=${encodeURIComponent(`Agendamento de reunião - ${ag.nome}`)}&body=${encodeURIComponent(texto)}`;
+
+  const inicio = compactLocalDateTime(ag.data, ag.horario);
+  const [year, month, day] = ag.data.split("-").map(Number);
+  const [hour, minute] = ag.horario.split(":").map(Number);
+  const endDate = new Date(Date.UTC(year, month - 1, day, hour, minute + booking.duracaoMinutos));
+  const fim = compactLocalDateTime(
+    `${endDate.getUTCFullYear()}-${pad(endDate.getUTCMonth() + 1)}-${pad(endDate.getUTCDate())}`,
+    `${pad(endDate.getUTCHours())}:${pad(endDate.getUTCMinutes())}`,
+  );
+  const agenda = new URL("https://calendar.google.com/calendar/render");
+  agenda.search = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `Reunião com ${site.name} - ${ag.servico}`,
+    dates: `${inicio}/${fim}`,
+    ctz: "America/Sao_Paulo",
+    details:
+      `Assunto: ${ag.servico}\nFormato: ${ag.formato}\n` +
+      (ag.mensagem ? `Objetivo: ${ag.mensagem}\n` : "") +
+      "Agendamento confirmado pelo site.",
+    location: ag.formato,
+  }).toString();
 
   return (
     <div
@@ -503,31 +676,43 @@ function Confirmacao({ ag, onClose }: { ag: Agendamento; onClose: () => void }) 
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirmacao-titulo"
-        className="w-full max-w-lg bg-creme p-8 text-navy shadow-2xl sm:p-12"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto bg-creme p-8 text-navy shadow-2xl sm:p-12"
       >
-        <p className="text-xs font-semibold tracking-[0.3em] text-teal uppercase">Horário reservado</p>
+        <p className="text-xs font-semibold tracking-[0.3em] text-teal uppercase">Agendamento confirmado</p>
         <h3 id="confirmacao-titulo" className="mt-4 font-serif text-5xl leading-tight">
-          Falta só enviar, {ag.nome.split(" ")[0]}.
+          Reunião agendada, {ag.nome.split(" ")[0]}.
         </h3>
         <p className="mt-5 leading-relaxed text-navy/70">
           Sua reunião de <strong className="text-navy">{ag.servico.toLowerCase()}</strong> ficou para{" "}
           <strong className="capitalize text-navy">{formatLong(ag.data)}</strong>, às{" "}
-          <strong className="text-navy">{ag.horario}</strong>. Envie a solicitação para o Vinicius confirmar.
+          <strong className="text-navy">{ag.horario}</strong>. Ela já foi adicionada à agenda do Vinicius.
+        </p>
+        <p className="mt-4 text-sm leading-relaxed text-navy/60">
+          Para cancelar, entre em <a href="#minhas-reunioes" onClick={onClose} className="underline">Minhas reuniões</a>{" "}
+          com o mesmo e-mail.
         </p>
         <div className="mt-8 flex flex-col gap-3">
           <a
-            href={whats}
+            href={agenda.toString()}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center justify-between bg-teal px-6 py-4 font-medium text-white transition hover:bg-navy"
           >
-            Enviar pelo WhatsApp <span aria-hidden="true">↗</span>
+            Adicionar ao meu Google Agenda <span aria-hidden="true">↗</span>
+          </a>
+          <a
+            href={whats}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between border border-navy/25 px-6 py-4 font-medium transition hover:bg-navy hover:text-creme"
+          >
+            Enviar detalhes pelo WhatsApp <span aria-hidden="true">↗</span>
           </a>
           <a
             href={mail}
             className="flex items-center justify-between border border-navy/25 px-6 py-4 font-medium transition hover:bg-navy hover:text-creme"
           >
-            Enviar por e-mail <span aria-hidden="true">↗</span>
+            Enviar detalhes por e-mail <span aria-hidden="true">↗</span>
           </a>
         </div>
         <button type="button" autoFocus onClick={onClose} className="mt-6 text-sm text-navy/50 underline">

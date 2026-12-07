@@ -32,9 +32,9 @@ export const site = {
 } as const;
 
 export const booking = {
-  horarios: ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00", "17:00", "18:00"],
+  horarios: ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"],
   diasAtendimento: [1, 2, 3, 4, 5], // 0 = domingo ... 6 = sábado
-  mesesAFrente: 3,
+  diasAFrente: 100,
   duracaoMinutos: 60,
 } as const;
 
@@ -80,7 +80,7 @@ export const faqs = [
     a: "Os dois formatos estão disponíveis. Basta escolher a opção desejada no formulário de agendamento.",
   },
   {
-    q: "Como confirmo meu horário?",
-    a: "Depois de escolher dia e horário e preencher seus dados, você envia a solicitação pelo WhatsApp ou e-mail com um clique e recebe a confirmação.",
+    q: "Como confirmo ou cancelo meu horário?",
+    a: "O agendamento é confirmado na hora e fica bloqueado na agenda. Para consultar ou cancelar, entre em Minhas reuniões com o mesmo e-mail usado no agendamento.",
   },
 ] as const;

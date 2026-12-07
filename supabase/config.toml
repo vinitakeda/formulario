@@ -1,0 +1,10 @@
+project_id = "vinicius-takeda"
+
+[functions.availability]
+verify_jwt = false
+
+[functions.book-appointment]
+verify_jwt = true
+
+[functions.cancel-appointment]
+verify_jwt = true

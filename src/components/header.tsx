@@ -69,6 +69,12 @@ export function Header() {
               ↗
             </span>
           </a>
+          <a
+            href="#minhas-reunioes"
+            className="mt-4 block text-center text-sm text-creme/60 underline underline-offset-4 transition hover:text-creme"
+          >
+            Entrar / Minhas reuniões
+          </a>
           <a href={`mailto:${site.email}`} className="mt-5 block truncate text-xs text-creme/45 hover:text-creme">
             {site.email}
           </a>
@@ -118,6 +124,13 @@ export function Header() {
               <span className="btn-agendar-arrow" aria-hidden="true">
                 ↗
               </span>
+            </a>
+            <a
+              href="#minhas-reunioes"
+              onClick={() => setOpen(false)}
+              className="mt-4 block text-center text-sm text-creme/65 underline underline-offset-4"
+            >
+              Entrar / Minhas reuniões
             </a>
           </nav>
         )}
